@@ -478,8 +478,11 @@ namespace Valinor {
                 var found = new GLib.GenericArray<string> ();
                 var seen = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
                 string home = GLib.Environment.get_home_dir ();
+                string? snap_real_home = GLib.Environment.get_variable ("SNAP_REAL_HOME");
+                string effective_home = (snap_real_home != null && snap_real_home.length > 0) ? snap_real_home : home;
 
                 string[] flat_dirs = {
+                    GLib.Path.build_filename (effective_home, "Models"),
                     GLib.Path.build_filename (home, "Models"),
                     GLib.Path.build_filename (GLib.Environment.get_user_data_dir (), "sulimo", "models"),
                     "/var/lib/sulimo/models"
@@ -488,7 +491,7 @@ namespace Valinor {
                     scan_dir_recursive (dir_path, 0, 0, found, seen);
                 }
 
-                string hf_hub = GLib.Path.build_filename (home, ".cache", "huggingface", "hub");
+                string hf_hub = GLib.Path.build_filename (effective_home, ".cache", "huggingface", "hub");
                 scan_dir_recursive (hf_hub, 0, 3, found, seen);
 
                 var val = GLib.Value (typeof (ModelScanResult));
@@ -686,6 +689,18 @@ namespace Valinor {
                 return;
             }
             string? opt_bin = GLib.Environment.find_program_in_path ("sulimo-opt");
+            if (opt_bin == null) {
+                string? snap_dir = GLib.Environment.get_variable ("SNAP");
+                if (snap_dir != null && snap_dir.length > 0) {
+                    string snap_opt = GLib.Path.build_filename (snap_dir, "usr", "bin", "sulimo-opt");
+                    if (GLib.FileUtils.test (snap_opt, GLib.FileTest.IS_EXECUTABLE)) {
+                        opt_bin = snap_opt;
+                    }
+                }
+            }
+            if (opt_bin == null && GLib.FileUtils.test ("/app/bin/sulimo-opt", GLib.FileTest.IS_EXECUTABLE)) {
+                opt_bin = "/app/bin/sulimo-opt";
+            }
             if (opt_bin == null) {
                 show_toast ("sulimo-opt binary not found in PATH.");
                 return;

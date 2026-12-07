@@ -48,7 +48,16 @@ namespace Sulimo {
             if ((size_t) capacity > (size_t.MAX - sizeof (SpscHeader)) / (size_t) slot_size) {
                 throw new GLib.IOError.INVALID_ARGUMENT ("SPSC ring size overflow");
             }
-            _shm_name = shm_name.has_prefix ("/") ? shm_name : "/" + shm_name;
+            string raw_name = shm_name.has_prefix ("/") ? shm_name.substring (1) : shm_name;
+            string? snap_inst = GLib.Environment.get_variable ("SNAP_INSTANCE_NAME");
+            if (snap_inst == null || snap_inst.length == 0) {
+                snap_inst = GLib.Environment.get_variable ("SNAP_NAME");
+            }
+            if (snap_inst != null && snap_inst.length > 0 && !raw_name.has_prefix ("snap.")) {
+                _shm_name = "/snap." + snap_inst + "." + raw_name;
+            } else {
+                _shm_name = "/" + raw_name;
+            }
             _is_owner = true;
 
             _shm_fd = StorageC.shm_create_excl (_shm_name, 0600);

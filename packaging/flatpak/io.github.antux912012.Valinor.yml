@@ -8,6 +8,7 @@ build-options:
   append-path: /usr/lib/sdk/vala/bin
 command: valinor
 finish-args:
+  - --share=network
   - --share=ipc
   - --socket=fallback-x11
   - --socket=wayland
@@ -15,6 +16,9 @@ finish-args:
   - --filesystem=home
   - --filesystem=xdg-download
   - --filesystem=xdg-documents
+  - --env=GSETTINGS_BACKEND=dconf
+  - --talk-name=ca.desrt.dconf
+  - --filesystem=xdg-run/dconf
 cleanup:
   - /include
   - /lib/pkgconfig

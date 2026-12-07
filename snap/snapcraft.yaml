@@ -1,0 +1,53 @@
+name: sulimo-valinor
+base: core26
+adopt-info: sulimo-valinor
+grade: stable
+confinement: strict
+icon: data/icons/hicolor/scalable/apps/io.github.antux912012.Sulimo.svg
+
+contact: https://github.com/Antux912012/Sulimo/issues
+issues: https://github.com/Antux912012/Sulimo/issues
+source-code: https://github.com/Antux912012/Sulimo
+website: https://github.com/Antux912012/Sulimo
+
+platforms:
+  amd64:
+
+apps:
+  valinor:
+    command: usr/bin/valinor
+    common-id: io.github.antux912012.Valinor
+    extensions:
+      - gnome
+    plugs:
+      - home
+      - opengl
+      - network
+  sulimo-opt:
+    command: usr/bin/sulimo-opt
+    plugs:
+      - home
+
+parts:
+  sulimo-valinor:
+    plugin: meson
+    source: .
+    meson-parameters:
+      - --prefix=/usr
+      - --buildtype=release
+      - -Denable_tests=false
+      - -Denable_vulkan=true
+      - -Denable_valinor=true
+    build-packages:
+      - gcc
+      - valac
+      - meson
+      - ninja-build
+      - pkg-config
+      - libglib2.0-dev
+      - libgtk-4-dev
+      - libadwaita-1-dev
+      - libvulkan-dev
+      - linux-libc-dev
+    parse-info:
+      - usr/share/metainfo/io.github.antux912012.Valinor.metainfo.xml

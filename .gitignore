@@ -5,8 +5,12 @@ build*/
 bin/
 lib/
 *.deb
+*.snap
 *.flatpak
 .flatpak-builder/
+parts/
+prime/
+stage/
 *.o
 *.a
 *.so

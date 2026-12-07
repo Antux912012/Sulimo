@@ -18,6 +18,17 @@ configure_file(
   install_dir: get_option('datadir') / 'applications'
 )
 
+install_data(
+  meson.project_source_root() / 'data' / 'io.github.antux912012.Valinor.metainfo.xml',
+  install_dir: get_option('datadir') / 'metainfo'
+)
+
+install_data(
+  meson.project_source_root() / 'data' / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'io.github.antux912012.Sulimo.svg',
+  rename: 'io.github.antux912012.Valinor.svg',
+  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
+)
+
 valinor_deps = [
   glib_dep,
   gobject_dep,
