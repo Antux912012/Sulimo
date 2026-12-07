@@ -1,0 +1,73 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+
+/*
+ * RMSNorm Compute Shader (Mesa ANV SIMD16/SIMD32)
+ * One workgroup normalizes one row of length n_cols.
+ */
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint  n_cols;
+    uint  n_rows;
+    uint  stride;
+    uint  flags;
+    float eps;
+    uint  reserved0;
+    uint  reserved1;
+    uint  reserved2;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer InBuf {
+    float data[];
+} x;
+
+layout(std430, set = 0, binding = 1) readonly buffer WeightBuf {
+    float data[];
+} w;
+
+layout(std430, set = 0, binding = 2) writeonly buffer OutBuf {
+    float data[];
+} y;
+
+shared float sg_partials[8];
+shared float inv_rms_shared;
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (row >= pc.n_rows) {
+        return;
+    }
+
+    uint tid = gl_LocalInvocationID.x;
+    uint row_stride = (pc.stride > 0u) ? pc.stride : pc.n_cols;
+    uint base = row * row_stride;
+
+    float sq_sum = 0.0;
+    for (uint i = tid; i < pc.n_cols; i += 64u) {
+        float v = x.data[base + i];
+        sq_sum += v * v;
+    }
+
+    float sg_sum = subgroupAdd(sq_sum);
+    if (subgroupElect()) {
+        sg_partials[gl_SubgroupID] = sg_sum;
+    }
+    barrier();
+
+    if (tid == 0u) {
+        float total = 0.0;
+        for (uint s = 0u; s < gl_NumSubgroups; s++) {
+            total += sg_partials[s];
+        }
+        float mean_sq = total / float(pc.n_cols);
+        inv_rms_shared = inversesqrt(mean_sq + pc.eps);
+    }
+    barrier();
+
+    float inv_rms = inv_rms_shared;
+    for (uint i = tid; i < pc.n_cols; i += 64u) {
+        y.data[base + i] = x.data[base + i] * inv_rms * w.data[i];
+    }
+}

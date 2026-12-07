@@ -1,0 +1,46 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : enable
+
+/*
+ * Rotary Position Embedding (RoPE) In-Place Compute Shader (Mesa ANV)
+ */
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint  n_heads;
+    uint  head_dim;
+    uint  pos_offset;
+    uint  flags;
+    float freq_base;
+    float freq_scale;
+    uint  reserved0;
+    uint  reserved1;
+} pc;
+
+layout(std430, set = 0, binding = 0) buffer QKBuffer {
+    float data[];
+} qk;
+
+void main() {
+    uint pair_idx = gl_GlobalInvocationID.x;
+    uint head_idx = gl_GlobalInvocationID.y;
+    uint half_dim = pc.head_dim >> 1u;
+
+    if (head_idx >= pc.n_heads || pair_idx >= half_dim) {
+        return;
+    }
+
+    float exponent = -2.0 * float(pair_idx) / float(pc.head_dim);
+    float inv_freq = pow(pc.freq_base, exponent);
+    float theta = float(pc.pos_offset) * pc.freq_scale * inv_freq;
+
+    float c = cos(theta);
+    float s = sin(theta);
+
+    uint base = head_idx * pc.head_dim + (pair_idx << 1u);
+    float x0 = qk.data[base];
+    float x1 = qk.data[base + 1u];
+
+    qk.data[base]      = x0 * c - x1 * s;
+    qk.data[base + 1u] = x0 * s + x1 * c;
+}

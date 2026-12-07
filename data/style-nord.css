@@ -1,0 +1,143 @@
+:root {
+  --nord0: #2E3440;
+  --nord1: #3B4252;
+  --nord2: #434C5E;
+  --nord3: #4C566A;
+  --nord4: #D8DEE9;
+  --nord5: #E5E9F0;
+  --nord6: #ECEFF4;
+  --nord7: #8FBCBB;
+  --nord8: #88C0D0;
+  --nord9: #81A1C1;
+  --nord10: #5E81AC;
+  --nord11: #BF616A;
+  --nord12: #D08770;
+  --nord13: #EBCB8B;
+  --nord14: #A3BE8C;
+  --nord15: #B48EAD;
+
+  --accent-color: #88C0D0;
+  --accent-bg-color: #81A1C1;
+  --accent-fg-color: #2E3440;
+  --window-bg-color: #2E3440;
+  --window-fg-color: #ECEFF4;
+  --view-bg-color: #2E3440;
+  --view-fg-color: #ECEFF4;
+  --headerbar-bg-color: #3B4252;
+  --headerbar-fg-color: #ECEFF4;
+  --sidebar-bg-color: #3B4252;
+  --sidebar-fg-color: #ECEFF4;
+  --card-bg-color: #3B4252;
+  --card-fg-color: #ECEFF4;
+}
+
+.valinor-window {
+  background-color: var(--window-bg-color);
+  color: var(--window-fg-color);
+}
+
+.sidebar-panel {
+  background-color: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+}
+
+.sidebar-section-title {
+  font-size: 0.85em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--nord8);
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
+
+.hud-bar {
+  background-color: var(--nord1);
+  border-bottom: 1px solid var(--nord2);
+  padding: 6px 12px;
+}
+
+.hud-pill {
+  background-color: var(--nord2);
+  color: var(--nord6);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.82em;
+  font-weight: 600;
+  font-family: monospace;
+  border: 1px solid var(--nord3);
+}
+
+.hud-pill.pill-accent {
+  background-color: rgba(136, 192, 208, 0.16);
+  color: var(--nord8);
+  border-color: var(--nord8);
+}
+
+.hud-pill.pill-ok {
+  background-color: rgba(163, 190, 140, 0.16);
+  color: var(--nord14);
+  border-color: var(--nord14);
+}
+
+.hud-pill.pill-warn {
+  background-color: rgba(235, 203, 139, 0.16);
+  color: var(--nord13);
+  border-color: var(--nord13);
+}
+
+.hud-pill.pill-err {
+  background-color: rgba(191, 97, 106, 0.22);
+  color: var(--nord11);
+  border-color: var(--nord11);
+}
+
+.chat-bubble {
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin: 4px 0;
+  border: 1px solid var(--nord2);
+}
+
+.chat-bubble-user {
+  background-color: var(--nord2);
+  color: var(--nord6);
+  border-color: var(--nord9);
+}
+
+.chat-bubble-assistant {
+  background-color: var(--nord1);
+  color: var(--nord6);
+  border-color: var(--nord3);
+}
+
+.chat-bubble-system {
+  background-color: rgba(129, 161, 193, 0.12);
+  color: var(--nord4);
+  border-color: var(--nord9);
+}
+
+.telemetry-mono {
+  font-family: monospace;
+  font-size: 0.94em;
+  background-color: var(--nord0);
+  color: var(--nord6);
+  padding: 12px;
+}
+
+.composer-box {
+  background-color: var(--nord1);
+  border-top: 1px solid var(--nord2);
+  padding: 10px 12px;
+}
+
+.composer-entry {
+  background-color: var(--nord0);
+  color: var(--nord6);
+  border: 1px solid var(--nord3);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.composer-entry:focus-within {
+  border-color: var(--nord8);
+}

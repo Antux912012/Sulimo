@@ -1,0 +1,89 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+
+/*
+ * Q8_0 Matrix-Vector / Matrix-Matrix Multiply (Mesa ANV SIMD16/SIMD32)
+ * Block layout (32 elements = 34 bytes):
+ *   bytes 0..1  : fp16 scale d
+ *   bytes 2..33 : 32 signed int8 quants
+ */
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint M;
+    uint N;
+    uint K;
+    uint quant_type;
+    uint stride_a;
+    uint stride_b;
+    uint flags;
+    uint reserved;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer WeightsBuf {
+    uint data[];
+} weights;
+
+layout(std430, set = 0, binding = 1) readonly buffer ActBuf {
+    float data[];
+} activations;
+
+layout(std430, set = 0, binding = 2) writeonly buffer OutBuf {
+    float data[];
+} out_buf;
+
+shared float sg_partials[8];
+
+uint read_u8_abs(uint byte_addr) {
+    uint w = weights.data[byte_addr >> 2u];
+    return (w >> ((byte_addr & 3u) * 8u)) & 0xFFu;
+}
+
+float read_f16_abs(uint byte_addr) {
+    uint lo = read_u8_abs(byte_addr);
+    uint hi = read_u8_abs(byte_addr + 1u);
+    return unpackHalf2x16(lo | (hi << 8u)).x;
+}
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    uint m_idx = gl_WorkGroupID.y;
+    if (row >= pc.N || m_idx >= pc.M) {
+        return;
+    }
+
+    uint tid = gl_LocalInvocationID.x;
+    uint blocks_per_row = pc.K / 32u;
+    uint row_byte_stride = (pc.stride_b > 0u) ? pc.stride_b : (blocks_per_row * 34u);
+    uint act_offset = m_idx * ((pc.stride_a > 0u) ? pc.stride_a : pc.K);
+
+    float sum = 0.0;
+    for (uint b = tid; b < blocks_per_row; b += 64u) {
+        uint base_byte = row * row_byte_stride + b * 34u;
+        float d = read_f16_abs(base_byte);
+        uint k_base = act_offset + b * 32u;
+
+        float block_acc = 0.0;
+        for (uint l = 0u; l < 32u; l++) {
+            uint raw = read_u8_abs(base_byte + 2u + l);
+            int q = int(bitfieldExtract(raw, 0, 8));
+            block_acc += float(q) * activations.data[k_base + l];
+        }
+        sum += d * block_acc;
+    }
+
+    float sg_sum = subgroupAdd(sum);
+    if (subgroupElect()) {
+        sg_partials[gl_SubgroupID] = sg_sum;
+    }
+    barrier();
+
+    if (tid == 0u) {
+        float total = 0.0;
+        for (uint s = 0u; s < gl_NumSubgroups; s++) {
+            total += sg_partials[s];
+        }
+        out_buf.data[m_idx * pc.N + row] = total;
+    }
+}

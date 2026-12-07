@@ -1,0 +1,3 @@
+option('enable_vulkan', type: 'boolean', value: true, description: 'Enable Vulkan ANV compute backend (dlopen lazy)')
+option('enable_tests', type: 'boolean', value: true, description: 'Enable ABI and unit tests')
+option('enable_valinor', type: 'boolean', value: true, description: 'Enable Valinor GTK4/Libadwaita application')

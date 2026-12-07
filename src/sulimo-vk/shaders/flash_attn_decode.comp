@@ -1,0 +1,110 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+
+/*
+ * FlashAttention Decode Compute Shader (Mesa ANV SIMD16/SIMD32, GQA-aware)
+ * One workgroup computes one (head, query_token) output vector.
+ */
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint  n_heads;
+    uint  n_kv_heads;
+    uint  head_dim;
+    uint  seq_len;
+    uint  kv_len;
+    uint  flags;
+    uint  reserved0;
+    uint  reserved1;
+    float scale;
+    uint  pad0;
+    uint  pad1;
+    uint  pad2;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer QBuf {
+    float data[];
+} q;
+
+layout(std430, set = 0, binding = 1) readonly buffer KBuf {
+    float data[];
+} k_cache;
+
+layout(std430, set = 0, binding = 2) readonly buffer VBuf {
+    float data[];
+} v_cache;
+
+layout(std430, set = 0, binding = 3) writeonly buffer OutBuf {
+    float data[];
+} out_buf;
+
+shared float sg_partials[8];
+shared float q_shared[256];
+shared float o_shared[256];
+shared float score_shared;
+
+void main() {
+    uint head = gl_WorkGroupID.x;
+    uint seq_idx = gl_WorkGroupID.y;
+    if (head >= pc.n_heads || seq_idx >= max(pc.seq_len, 1u)) {
+        return;
+    }
+
+    uint tid = gl_LocalInvocationID.x;
+    uint kv_heads = max(pc.n_kv_heads, 1u);
+    uint kv_head = (head * kv_heads) / pc.n_heads;
+    uint d_dim = min(pc.head_dim, 256u);
+
+    uint q_base = (seq_idx * pc.n_heads + head) * pc.head_dim;
+    for (uint d = tid; d < d_dim; d += 64u) {
+        q_shared[d] = q.data[q_base + d];
+        o_shared[d] = 0.0;
+    }
+    barrier();
+
+    float m_i = -3.402823466e+38;
+    float l_i = 0.0;
+
+    for (uint t = 0u; t < pc.kv_len; t++) {
+        uint kv_base = (t * kv_heads + kv_head) * pc.head_dim;
+
+        float dot_val = 0.0;
+        for (uint d = tid; d < d_dim; d += 64u) {
+            dot_val += q_shared[d] * k_cache.data[kv_base + d];
+        }
+
+        float sg_dot = subgroupAdd(dot_val);
+        if (subgroupElect()) {
+            sg_partials[gl_SubgroupID] = sg_dot;
+        }
+        barrier();
+
+        if (tid == 0u) {
+            float total = 0.0;
+            for (uint s = 0u; s < gl_NumSubgroups; s++) {
+                total += sg_partials[s];
+            }
+            score_shared = total * pc.scale;
+        }
+        barrier();
+
+        float s_t = score_shared;
+        float m_new = max(m_i, s_t);
+        float alpha = exp(m_i - m_new);
+        float p_t = exp(s_t - m_new);
+
+        for (uint d = tid; d < d_dim; d += 64u) {
+            o_shared[d] = o_shared[d] * alpha + p_t * v_cache.data[kv_base + d];
+        }
+
+        l_i = l_i * alpha + p_t;
+        m_i = m_new;
+        barrier();
+    }
+
+    float inv_l = (l_i > 0.0) ? (1.0 / l_i) : 0.0;
+    for (uint d = tid; d < d_dim; d += 64u) {
+        out_buf.data[q_base + d] = o_shared[d] * inv_l;
+    }
+}
