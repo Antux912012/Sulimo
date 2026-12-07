@@ -24,9 +24,8 @@ install_data(
 )
 
 install_data(
-  meson.project_source_root() / 'data' / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'io.github.antux912012.Sulimo.svg',
-  rename: 'io.github.antux912012.Valinor.svg',
-  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
+  meson.project_source_root() / 'data' / 'icons' / 'hicolor' / '512x512' / 'apps' / 'io.github.antux912012.Valinor.png',
+  install_dir: get_option('datadir') / 'icons' / 'hicolor' / '512x512' / 'apps'
 )
 
 valinor_deps = [

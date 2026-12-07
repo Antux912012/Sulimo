@@ -16,16 +16,22 @@ ninja -C "${BUILD_DIR}"
 DESTDIR="${STAGE_DIR}" ninja -C "${BUILD_DIR}" install
 
 mkdir -p "${STAGE_DIR}/DEBIAN" \
+         "${STAGE_DIR}/usr/share/icons/hicolor/512x512/apps" \
          "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
          "${STAGE_DIR}/usr/share/metainfo" \
          "${STAGE_DIR}/usr/share/doc/sulimo-valinor"
 
 chmod 755 "${STAGE_DIR}/DEBIAN"
 
-# Install icon and metainfo
+# Install icons and metainfo (Sulimo SVG + Valinor 512x512 PNG)
 if [ -f "${ROOT_DIR}/data/icons/hicolor/scalable/apps/io.github.antux912012.Sulimo.svg" ]; then
   install -m 644 "${ROOT_DIR}/data/icons/hicolor/scalable/apps/io.github.antux912012.Sulimo.svg" \
-    "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/io.github.antux912012.Valinor.svg"
+    "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/io.github.antux912012.Sulimo.svg"
+fi
+
+if [ -f "${ROOT_DIR}/data/icons/hicolor/512x512/apps/io.github.antux912012.Valinor.png" ]; then
+  install -m 644 "${ROOT_DIR}/data/icons/hicolor/512x512/apps/io.github.antux912012.Valinor.png" \
+    "${STAGE_DIR}/usr/share/icons/hicolor/512x512/apps/io.github.antux912012.Valinor.png"
 fi
 
 if [ -f "${ROOT_DIR}/data/io.github.antux912012.Sulimo.metainfo.xml" ]; then

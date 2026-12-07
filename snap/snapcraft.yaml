@@ -3,7 +3,7 @@ base: core26
 adopt-info: sulimo-valinor
 grade: stable
 confinement: strict
-icon: data/icons/hicolor/scalable/apps/io.github.antux912012.Sulimo.svg
+icon: data/icons/hicolor/512x512/apps/io.github.antux912012.Valinor.png
 
 contact: https://github.com/Antux912012/Sulimo/issues
 issues: https://github.com/Antux912012/Sulimo/issues
