@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="telperionGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#eceff4"/>
+      <stop offset="55%" stop-color="#88c0d0"/>
+      <stop offset="100%" stop-color="#5e81ac"/>
+    </linearGradient>
+    <linearGradient id="laurelinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ebcb8b"/>
+      <stop offset="65%" stop-color="#d08770"/>
+      <stop offset="100%" stop-color="#b48ead"/>
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2e3440"/>
+      <stop offset="100%" stop-color="#3b4252"/>
+    </linearGradient>
+    <filter id="softShadow" x="-12%" y="-12%" width="124%" height="124%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Faceted Silmaril / Valinor Crest (Transparent Background, Imladris/Belfalas style) -->
+  <g filter="url(#softShadow)">
+    <!-- Outer faceted diamond-octahedron -->
+    <!-- Top-left Telperion facet -->
+    <polygon points="64,8 20,38 36,68 64,28" fill="#eceff4"/>
+    <!-- Mid-left Telperion facet -->
+    <polygon points="20,38 14,76 36,96 36,68" fill="#88c0d0"/>
+    <!-- Bottom-left deep nord facet -->
+    <polygon points="14,76 64,120 46,94 36,96" fill="#5e81ac"/>
+    <!-- Top-right Laurelin facet -->
+    <polygon points="64,8 108,38 92,68 64,28" fill="#ebcb8b"/>
+    <!-- Mid-right Laurelin facet -->
+    <polygon points="108,38 114,76 92,96 92,68" fill="#d08770"/>
+    <!-- Bottom-right twilight facet -->
+    <polygon points="114,76 64,120 82,94 92,96" fill="#4c566a"/>
+    <!-- Center dark Nord core facet -->
+    <polygon points="64,28 36,68 46,94 64,112 82,94 92,68" fill="url(#coreGrad)"/>
+    <!-- Subtle inner crystal highlight -->
+    <polygon points="64,28 36,68 64,62 92,68" fill="#434c5e" opacity="0.65"/>
+  </g>
+
+  <!-- Two Trees of Valinor (Telperion silver-cyan & Laurelin gold) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Telperion (Left / Silver-Cyan) -->
+    <path d="M 62,96 C 60,78 52,66 44,54" stroke="#88c0d0" stroke-width="4.5"/>
+    <path d="M 55,74 C 46,72 41,66 40,59" stroke="#eceff4" stroke-width="3.2"/>
+    <path d="M 59,64 C 54,54 54,46 58,39" stroke="#88c0d0" stroke-width="3.2"/>
+    <!-- Laurelin (Right / Warm Gold) -->
+    <path d="M 66,96 C 68,78 76,66 84,54" stroke="#ebcb8b" stroke-width="4.5"/>
+    <path d="M 73,74 C 82,72 87,66 88,59" stroke="#ebcb8b" stroke-width="3.2"/>
+    <path d="M 69,64 C 74,54 74,46 70,39" stroke="#d08770" stroke-width="3.2"/>
+  </g>
+
+  <!-- Luminous Silmaril / Tree-crown nodes -->
+  <circle cx="44" cy="54" r="3.5" fill="#eceff4"/>
+  <circle cx="58" cy="39" r="3.2" fill="#88c0d0"/>
+  <circle cx="84" cy="54" r="3.5" fill="#ebcb8b"/>
+  <circle cx="70" cy="39" r="3.2" fill="#ebcb8b"/>
+  <circle cx="64" cy="96" r="4.0" fill="#eceff4"/>
+</svg>
