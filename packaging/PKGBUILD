@@ -1,0 +1,41 @@
+# Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
+pkgname=sulimo-valinor
+pkgver=0.0.2
+pkgrel=1
+pkgdesc="Sulimo Pure Vala+C11 local LLM inference engine & Valinor GTK4 desktop app"
+arch=('x86_64')
+url="https://github.com/Antux912012/Sulimo"
+license=('GPL-3.0-or-later' 'MIT')
+depends=(
+    'glib2>=2.80'
+    'gtk4>=4.18'
+    'libadwaita>=1.8'
+    'hicolor-icon-theme'
+)
+optdepends=(
+    'vulkan-icd-loader: Vulkan ANV compute acceleration on Intel Gen11+ iGPUs'
+)
+makedepends=(
+    'meson>=0.62'
+    'ninja'
+    'vala>=0.56'
+    'pkgconf'
+    'gcc'
+    'vulkan-headers'
+)
+provides=('sulimo' 'valinor' 'sulimo-opt')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/Antux912012/Sulimo/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    arch-meson "Sulimo-${pkgver}" build \
+        -Denable_tests=false \
+        -Denable_vulkan=true \
+        -Denable_valinor=true
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "${pkgdir}"
+    install -Dm644 "Sulimo-${pkgver}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

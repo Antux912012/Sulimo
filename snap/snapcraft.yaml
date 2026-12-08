@@ -23,10 +23,12 @@ apps:
       - home
       - opengl
       - network
+      - removable-media
   sulimo-opt:
     command: usr/bin/sulimo-opt
     plugs:
       - home
+      - removable-media
 
 parts:
   sulimo-valinor:

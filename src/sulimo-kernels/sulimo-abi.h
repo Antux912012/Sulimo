@@ -378,6 +378,130 @@ int32_t sulimo_sample_logits(
 
 bool sulimo_vk_probe(char *device_name_out, size_t name_len);
 
+/* -------------------------------------------------------------------------
+ * 8. C11 Transformer Inference Engine (LFM2 / LFM2-MoE / LLaMA / Qwen2)
+ * ------------------------------------------------------------------------- */
+
+typedef enum SulimoInferArch {
+    SULIMO_ARCH_LLAMA   = 0,
+    SULIMO_ARCH_LFM2    = 1,
+    SULIMO_ARCH_LFM2MOE = 2
+} SulimoInferArch;
+
+typedef struct SulimoInferTensor {
+    uint64_t offset;
+    uint64_t size_bytes;
+    uint32_t ggml_type; /* 0=F32, 1=F16, 8=Q8_0, 12=Q4_K, 14=Q6_K */
+    uint32_t rows;      /* ne[1] */
+    uint32_t cols;      /* ne[0] */
+    uint32_t n_slices;  /* ne[2] (for MoE 3D expert tensors) */
+} SulimoInferTensor;
+
+typedef struct SulimoInferLayerDesc {
+    uint64_t span_file_offset;
+    uint32_t n_kv_head;
+    uint32_t has_shortconv;
+    uint32_t is_moe;
+    uint32_t reserved;
+
+    SulimoInferTensor attn_norm;
+    SulimoInferTensor attn_q;
+    SulimoInferTensor attn_k;
+    SulimoInferTensor attn_v;
+    SulimoInferTensor attn_q_norm;
+    SulimoInferTensor attn_k_norm;
+    SulimoInferTensor attn_output;
+    SulimoInferTensor attn_q_bias;
+    SulimoInferTensor attn_k_bias;
+    SulimoInferTensor attn_v_bias;
+
+    SulimoInferTensor shortconv_in;
+    SulimoInferTensor shortconv_conv;
+    SulimoInferTensor shortconv_out;
+
+    SulimoInferTensor ffn_norm;
+    SulimoInferTensor ffn_gate;
+    SulimoInferTensor ffn_up;
+    SulimoInferTensor ffn_down;
+
+    SulimoInferTensor ffn_gate_inp;
+    SulimoInferTensor exp_probs_b;
+    SulimoInferTensor ffn_gate_exps;
+    SulimoInferTensor ffn_up_exps;
+    SulimoInferTensor ffn_down_exps;
+} SulimoInferLayerDesc;
+
+typedef struct SulimoInferConfig {
+    uint32_t arch_type;
+    uint32_t n_layers;
+    uint32_t n_embd;
+    uint32_t n_ff;
+    uint32_t n_head;
+    uint32_t n_kv_head;
+    uint32_t head_dim;
+    uint32_t vocab_size;
+    uint32_t max_seq_len;
+    uint32_t shortconv_l_cache;
+    uint32_t n_experts;
+    uint32_t n_experts_used;
+    uint32_t n_ff_exp;
+    uint32_t n_threads;
+    uint32_t rope_neox;
+    uint32_t anti4k_pad_bytes;
+    float    rms_eps;
+    float    rope_freq_base;
+
+    SulimoInferTensor token_embd;
+    SulimoInferTensor output_norm;
+    SulimoInferTensor output_proj;
+
+    SulimoHwProfile hw_profile;
+} SulimoInferConfig;
+
+typedef struct SulimoInferCtx SulimoInferCtx;
+
+typedef const void *(*SulimoAcquireLayerFn)(uint32_t layer_idx, size_t *out_bytes, void *user_data);
+
+SulimoInferCtx *sulimo_infer_create(
+    const SulimoInferConfig *cfg,
+    const SulimoInferLayerDesc *layers,
+    const char *gguf_path
+);
+
+void sulimo_infer_destroy(SulimoInferCtx *ctx);
+void sulimo_infer_reset(SulimoInferCtx *ctx);
+
+void sulimo_infer_set_layer_ptr(
+    SulimoInferCtx *ctx,
+    uint32_t layer_idx,
+    const void *base_ptr,
+    uint64_t span_file_offset
+);
+
+void sulimo_infer_set_layer_callback(
+    SulimoInferCtx *ctx,
+    SulimoAcquireLayerFn acquire_fn,
+    void *user_data
+);
+
+int sulimo_infer_eval_token(
+    SulimoInferCtx *ctx,
+    int32_t token_id,
+    uint32_t pos,
+    bool compute_logits,
+    float *out_logits
+);
+
+void sulimo_rope_neox_f32(
+    float *q,
+    float *k,
+    uint32_t n_heads,
+    uint32_t n_kv_heads,
+    uint32_t head_dim,
+    uint32_t pos,
+    float freq_base
+);
+
 #ifdef __cplusplus
 }
 #endif

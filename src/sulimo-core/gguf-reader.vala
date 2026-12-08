@@ -45,6 +45,8 @@ namespace Sulimo {
         public uint64 file_size { get; private set; default = 0; }
         public uint32 version { get; private set; default = 0; }
         public uint32 alignment { get; private set; default = 32; }
+        public uint64 kv_count_raw { get; private set; default = 0; }
+        public uint64 kv_end_offset { get; private set; default = 24; }
         public uint64 tensor_data_offset { get; private set; default = 0; }
         public uint32 anti4k_pad_bytes { get; private set; default = 0; }
 
@@ -168,6 +170,7 @@ namespace Sulimo {
 
             uint64 n_tensors = read_u64 (dis, ref cursor);
             uint64 n_kv = read_u64 (dis, ref cursor);
+            kv_count_raw = n_kv;
             if (n_tensors > MAX_TENSOR_COUNT || n_kv > MAX_KV_COUNT) {
                 throw new GgufError.OUT_OF_BOUNDS ("GGUF header counts exceed safety limits");
             }
@@ -177,6 +180,7 @@ namespace Sulimo {
                 uint32 vtype = read_u32 (dis, ref cursor);
                 parse_metadata_value (dis, ref cursor, key, vtype);
             }
+            kv_end_offset = cursor;
 
             /* Validate n_tensors against remaining file_size before allocating arrays
              * (minimum 32 bytes per tensor entry: 8B name_len + 4B n_dims + 8B ne[0] + 4B type + 8B offset) */

@@ -14,11 +14,6 @@ finish-args:
   - --socket=wayland
   - --device=dri
   - --filesystem=home
-  - --filesystem=xdg-download
-  - --filesystem=xdg-documents
-  - --env=GSETTINGS_BACKEND=dconf
-  - --talk-name=ca.desrt.dconf
-  - --filesystem=xdg-run/dconf
 cleanup:
   - /include
   - /lib/pkgconfig

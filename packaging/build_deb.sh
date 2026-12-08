@@ -34,8 +34,8 @@ if [ -f "${ROOT_DIR}/data/icons/hicolor/512x512/apps/io.github.antux912012.Valin
     "${STAGE_DIR}/usr/share/icons/hicolor/512x512/apps/io.github.antux912012.Valinor.png"
 fi
 
-if [ -f "${ROOT_DIR}/data/io.github.antux912012.Sulimo.metainfo.xml" ]; then
-  install -m 644 "${ROOT_DIR}/data/io.github.antux912012.Sulimo.metainfo.xml" \
+if [ -f "${ROOT_DIR}/data/io.github.antux912012.Valinor.metainfo.xml" ]; then
+  install -m 644 "${ROOT_DIR}/data/io.github.antux912012.Valinor.metainfo.xml" \
     "${STAGE_DIR}/usr/share/metainfo/io.github.antux912012.Valinor.metainfo.xml"
 fi
 

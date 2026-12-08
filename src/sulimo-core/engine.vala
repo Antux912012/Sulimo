@@ -75,7 +75,7 @@ namespace Sulimo {
             if (_uses_sp_space) {
                 normalized = ("\xe2\x96\x81" + text).replace (" ", "\xe2\x96\x81");
             } else if (_uses_gpt2_space) {
-                normalized = text.replace (" ", "\xc4\xa0");
+                normalized = text.replace (" ", "\xc4\xa0").replace ("\n", "\xc4\x8a");
             }
 
             var symbols = new GLib.GenericArray<string> ();
@@ -164,7 +164,7 @@ namespace Sulimo {
                     sb.append ((string) byte_buf.data);
                     byte_buf.set_size (0);
                 }
-                sb.append (piece.replace ("\xe2\x96\x81", " ").replace ("\xc4\xa0", " "));
+                sb.append (piece.replace ("\xe2\x96\x81", " ").replace ("\xc4\xa0", " ").replace ("\xc4\x8a", "\n"));
             }
 
             if (byte_buf.len > 0) {
@@ -173,6 +173,17 @@ namespace Sulimo {
                 sb.append ((string) byte_buf.data);
             }
             return sb.str;
+        }
+
+        public bool is_stop_token (int32 tid) {
+            if (tid < 0 || tid >= _tokens.length) {
+                return false;
+            }
+            if ((uint32) tid == eos_token_id && eos_token_id != 0) {
+                return true;
+            }
+            string s = _tokens[tid];
+            return (s == "<|im_end|>" || s == "<|eot_id|>" || s == "<|endoftext|>" || s == "</s>");
         }
 
         public string format_chat_prompt (string user_prompt, string? system_prompt = null) {
@@ -209,6 +220,9 @@ namespace Sulimo {
         private ComputePool? _pool = null;
         private PrefixKvCache? _kv_cache = null;
         private BpeTokenizer? _tokenizer = null;
+        private InferCtx? _infer = null;
+        private uint32 _infer_max_seq = 2048;
+        private uint32 _infer_vocab_size = 0;
 
         private double _ttft_ms = 0.0;
         private double _tok_per_sec = 0.0;
@@ -241,6 +255,12 @@ namespace Sulimo {
         public BpeTokenizer? tokenizer {
             get { return _tokenizer; }
         }
+
+        public bool is_infer_ready {
+            get { return _infer != null; }
+        }
+
+        public delegate void StreamPieceCallback (string piece);
 
         public Engine () {
             _profile = HwProfile ();
@@ -282,6 +302,264 @@ namespace Sulimo {
             if (_storage != null) {
                 _storage.open_model (reader, ddr_budget_override);
             }
+
+            _infer = null;
+            init_inference (reader);
+        }
+
+        private static InferTensor fill_infer_tensor (GgufTensorEntry? entry) {
+            var t = InferTensor ();
+            if (entry == null) {
+                return t;
+            }
+            t.offset = entry.desc.offset;
+            t.size_bytes = entry.desc.size_bytes;
+            t.ggml_type = entry.raw_ggml_type;
+            t.cols = (uint32) entry.desc.ne[0];
+            t.rows = (entry.desc.ne[1] > 0) ? (uint32) entry.desc.ne[1] : 1U;
+            t.n_slices = (entry.desc.ne[2] > 0) ? (uint32) entry.desc.ne[2] : 1U;
+            return t;
+        }
+
+        private void init_inference (GgufReader reader) {
+            unowned GgufTensorEntry? emb = reader.find_tensor ("token_embd.weight");
+            if (emb == null || reader.layer_count == 0 || reader.embedding_length == 0 || reader.head_count == 0) {
+                return;
+            }
+
+            var cfg = InferConfig ();
+            string arch_lower = reader.architecture.down ();
+            if (arch_lower == "lfm2moe") {
+                cfg.arch_type = InferArch.LFM2MOE;
+                cfg.rope_neox = 1;
+            } else if (arch_lower == "lfm2") {
+                cfg.arch_type = InferArch.LFM2;
+                cfg.rope_neox = 1;
+            } else {
+                cfg.arch_type = InferArch.LLAMA;
+                cfg.rope_neox = (arch_lower.contains ("qwen")) ? 1U : 0U;
+            }
+
+            cfg.n_layers = reader.layer_count;
+            cfg.n_embd = reader.embedding_length;
+            cfg.n_head = reader.head_count;
+            cfg.head_dim = cfg.n_embd / cfg.n_head;
+            cfg.n_kv_head = (reader.head_count_kv > 0) ? reader.head_count_kv : cfg.n_head;
+            cfg.n_ff = reader.feed_forward_length;
+            cfg.vocab_size = (reader.vocab_size > 0) ? reader.vocab_size : (uint32) emb.desc.ne[1];
+            if (cfg.vocab_size == 0 && _tokenizer != null && _tokenizer.vocab_size > 0) {
+                cfg.vocab_size = _tokenizer.vocab_size;
+            }
+            _infer_max_seq = (reader.context_length > 0 && reader.context_length < 2048U) ? reader.context_length : 2048U;
+            cfg.max_seq_len = _infer_max_seq;
+            cfg.shortconv_l_cache = 3;
+            cfg.n_experts = reader.expert_count;
+            cfg.n_experts_used = (reader.active_expert_count > 0) ? reader.active_expert_count : 4U;
+            cfg.n_threads = (_profile.recommended_compute_threads > 0) ? _profile.recommended_compute_threads : 4U;
+            cfg.anti4k_pad_bytes = reader.anti4k_pad_bytes;
+            cfg.rms_eps = (reader.rms_norm_eps > 0.0f) ? reader.rms_norm_eps : 1e-5f;
+            cfg.rope_freq_base = (reader.rope_freq_base > 0.0f) ? reader.rope_freq_base : ((cfg.arch_type != InferArch.LLAMA) ? 10000000.0f : 10000.0f);
+            cfg.hw_profile = _profile;
+
+            cfg.token_embd = fill_infer_tensor (emb);
+            unowned GgufTensorEntry? onorm = reader.find_tensor ("output_norm.weight");
+            if (onorm == null) {
+                onorm = reader.find_tensor ("token_embd_norm.weight");
+            }
+            cfg.output_norm = fill_infer_tensor (onorm);
+            cfg.output_proj = fill_infer_tensor (reader.find_tensor ("output.weight"));
+
+            var layers = new InferLayerDesc[cfg.n_layers];
+            for (uint32 l = 0; l < cfg.n_layers; l++) {
+                var ld = InferLayerDesc ();
+                ld.span_file_offset = (_storage != null) ? _storage.get_layer_file_offset ((int) l) : 0;
+
+                ld.attn_norm = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_norm.weight".printf (l)));
+                unowned GgufTensorEntry? sc_in = reader.find_tensor ("blk.%u.shortconv.in_proj.weight".printf (l));
+                if (sc_in != null) {
+                    ld.has_shortconv = 1;
+                    ld.shortconv_in = fill_infer_tensor (sc_in);
+                    ld.shortconv_conv = fill_infer_tensor (reader.find_tensor ("blk.%u.shortconv.conv.weight".printf (l)));
+                    ld.shortconv_out = fill_infer_tensor (reader.find_tensor ("blk.%u.shortconv.out_proj.weight".printf (l)));
+                } else {
+                    ld.has_shortconv = 0;
+                    unowned GgufTensorEntry? k_t = reader.find_tensor ("blk.%u.attn_k.weight".printf (l));
+                    ld.attn_q = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_q.weight".printf (l)));
+                    ld.attn_k = fill_infer_tensor (k_t);
+                    ld.attn_v = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_v.weight".printf (l)));
+                    ld.attn_q_norm = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_q_norm.weight".printf (l)));
+                    ld.attn_k_norm = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_k_norm.weight".printf (l)));
+                    ld.attn_output = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_output.weight".printf (l)));
+                    ld.attn_q_bias = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_q.bias".printf (l)));
+                    ld.attn_k_bias = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_k.bias".printf (l)));
+                    ld.attn_v_bias = fill_infer_tensor (reader.find_tensor ("blk.%u.attn_v.bias".printf (l)));
+                    if (k_t != null && cfg.head_dim > 0) {
+                        ld.n_kv_head = (uint32) k_t.desc.ne[1] / cfg.head_dim;
+                        if (cfg.n_kv_head == cfg.n_head && ld.n_kv_head > 0) {
+                            cfg.n_kv_head = ld.n_kv_head;
+                        }
+                    } else {
+                        ld.n_kv_head = cfg.n_kv_head;
+                    }
+                }
+
+                ld.ffn_norm = fill_infer_tensor (reader.find_tensor ("blk.%u.ffn_norm.weight".printf (l)));
+                unowned GgufTensorEntry? ginp = reader.find_tensor ("blk.%u.ffn_gate_inp.weight".printf (l));
+                if (ginp != null) {
+                    ld.is_moe = 1;
+                    ld.ffn_gate_inp = fill_infer_tensor (ginp);
+                    ld.exp_probs_b = fill_infer_tensor (reader.find_tensor ("blk.%u.exp_probs_b.bias".printf (l)));
+                    unowned GgufTensorEntry? ge = reader.find_tensor ("blk.%u.ffn_gate_exps.weight".printf (l));
+                    ld.ffn_gate_exps = fill_infer_tensor (ge);
+                    ld.ffn_up_exps = fill_infer_tensor (reader.find_tensor ("blk.%u.ffn_up_exps.weight".printf (l)));
+                    ld.ffn_down_exps = fill_infer_tensor (reader.find_tensor ("blk.%u.ffn_down_exps.weight".printf (l)));
+                    if (ge != null && cfg.n_ff_exp == 0) {
+                        cfg.n_ff_exp = (uint32) ge.desc.ne[1];
+                    }
+                    if (cfg.n_experts == 0 && ginp != null) {
+                        cfg.n_experts = (uint32) ginp.desc.ne[1];
+                    }
+                } else {
+                    ld.is_moe = 0;
+                    unowned GgufTensorEntry? fg = reader.find_tensor ("blk.%u.ffn_gate.weight".printf (l));
+                    ld.ffn_gate = fill_infer_tensor (fg);
+                    ld.ffn_up = fill_infer_tensor (reader.find_tensor ("blk.%u.ffn_up.weight".printf (l)));
+                    ld.ffn_down = fill_infer_tensor (reader.find_tensor ("blk.%u.ffn_down.weight".printf (l)));
+                    if (fg != null && cfg.n_ff == 0) {
+                        cfg.n_ff = (uint32) fg.desc.ne[1];
+                    }
+                }
+
+                layers[l] = ld;
+            }
+
+            _infer_vocab_size = cfg.vocab_size;
+            _infer = InferCtx.create (ref cfg, layers, reader.file_path);
+            if (_infer != null && _storage != null) {
+                for (uint32 l = 0; l < cfg.n_layers; l++) {
+                    uint64 span_off = 0;
+                    void* ptr = _storage.get_pinned_layer_ptr ((int) l, out span_off);
+                    if (ptr != null) {
+                        _infer.set_layer_ptr (l, ptr, span_off);
+                    }
+                }
+                _infer.set_layer_callback ((l_idx, out out_b) => {
+                    out_b = 0;
+                    try {
+                        if (l_idx + 1 < _storage.total_layers) {
+                            _storage.prefetch_layer ((int) l_idx + 1);
+                        }
+                        return _storage.acquire_layer ((int) l_idx, out out_b);
+                    } catch (GLib.Error e) {
+                        return null;
+                    }
+                });
+            }
+        }
+
+        public string generate_sync (
+            string? system_prompt,
+            string user_prompt,
+            SamplerParams sampler,
+            int max_tokens = 256,
+            GLib.Cancellable? cancellable = null,
+            StreamPieceCallback? on_piece = null
+        ) throws GLib.Error {
+            if (_infer == null || _gguf == null) {
+                throw new GLib.IOError.NOT_SUPPORTED ("Inference context not initialized for this GGUF");
+            }
+            if (_tokenizer == null || !_tokenizer.is_loaded) {
+                throw new GLib.IOError.FAILED (
+                    "GGUF model has no embedded tokenizer (tokenizer.ggml.tokens is missing). " +
+                    "Re-export or repack the GGUF with full metadata."
+                );
+            }
+
+            int64 t_start = GLib.get_monotonic_time ();
+            int64 t_first = 0;
+
+            string formatted = _tokenizer.format_chat_prompt (user_prompt, system_prompt);
+            int32[] prompt_tokens = _tokenizer.tokenize (formatted, true);
+            if (prompt_tokens.length == 0) {
+                throw new GLib.IOError.INVALID_DATA ("Prompt tokenized to 0 tokens");
+            }
+
+            if (_kv_cache != null) {
+                _kv_cache.insert_prefix (prompt_tokens, null);
+            }
+
+            _infer.reset ();
+
+            uint32 vocab = (_infer_vocab_size > 0) ? _infer_vocab_size : _tokenizer.vocab_size;
+            float[] logits = new float[vocab];
+
+            int max_prefill = (int) uint32.min ((uint32) prompt_tokens.length, _infer_max_seq - 1U);
+            for (int i = 0; i < max_prefill; i++) {
+                if (cancellable != null && cancellable.is_cancelled ()) {
+                    return "";
+                }
+                bool need_logits = (i == max_prefill - 1);
+                int rc = _infer.eval_token (prompt_tokens[i], (uint32) i, need_logits, need_logits ? logits : null);
+                if (rc != 0) {
+                    throw new GLib.IOError.FAILED ("Forward pass failed during prefill (rc=%d)", rc);
+                }
+            }
+
+            SamplerParams sp = sampler;
+            sp.vocab_size = vocab;
+            if (sp.seed == 0) {
+                sp.seed = (uint64) GLib.get_monotonic_time ();
+            }
+
+            var history = new GLib.Array<int32> (false, false, sizeof (int32));
+            for (int i = 0; i < max_prefill; i++) {
+                history.append_val (prompt_tokens[i]);
+            }
+
+            var out_sb = new GLib.StringBuilder ();
+            uint32 pos = (uint32) max_prefill;
+            int gen_limit = (max_tokens > 0) ? max_tokens : 256;
+
+            for (int step = 0; step < gen_limit && pos < _infer_max_seq; step++) {
+                if (cancellable != null && cancellable.is_cancelled ()) {
+                    break;
+                }
+
+                unowned int32[] hist_arr = (int32[]) history.data;
+                hist_arr.length = (int) history.length;
+                int32 next_id = sample_next_token (logits, sp, hist_arr);
+                if (_tokenizer.is_stop_token (next_id)) {
+                    break;
+                }
+
+                history.append_val (next_id);
+                string piece = _tokenizer.detokenize ({ next_id });
+                if (t_first == 0) {
+                    t_first = GLib.get_monotonic_time ();
+                }
+                if (piece.length > 0) {
+                    out_sb.append (piece);
+                    if (on_piece != null) {
+                        on_piece (piece);
+                    }
+                }
+
+                int64 now = GLib.get_monotonic_time ();
+                double elapsed_s = (double) (now - t_start) / 1000000.0;
+                double ttft_ms = (double) (t_first - t_start) / 1000.0;
+                double tps = (elapsed_s > 0.0001) ? ((double) (step + 1) / elapsed_s) : 0.0;
+                update_timing_metrics (ttft_ms, tps);
+
+                if (step + 1 < gen_limit && pos + 1 < _infer_max_seq) {
+                    int rc = _infer.eval_token (next_id, pos, true, logits);
+                    if (rc != 0) {
+                        break;
+                    }
+                }
+                pos++;
+            }
+
+            return out_sb.str;
         }
 
         public int32 sample_next_token (
@@ -320,6 +598,7 @@ namespace Sulimo {
         }
 
         public void unload () {
+            _infer = null;
             if (_storage != null) {
                 _storage.unload ();
                 _storage = null;

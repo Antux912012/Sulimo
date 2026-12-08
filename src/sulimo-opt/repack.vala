@@ -202,40 +202,80 @@ namespace SulimoOpt {
                     cur_rel_off += out_alloc_sizes[i];
                 }
 
-                /* Build GGUF v3 header + KV metadata + tensor info table */
+                /* Build GGUF v3 header + preserved KV metadata + Sulimo KV + tensor info table */
                 var hdr = new GLib.ByteArray ();
                 GgufWriterHelper.append_u32 (hdr, Sulimo.GgufReader.GGUF_MAGIC);
                 GgufWriterHelper.append_u32 (hdr, 3); /* GGUF v3 */
                 GgufWriterHelper.append_u64 (hdr, (uint64) n_tensors);
 
-                uint64 kv_count = 4;
-                if (reader.layer_count > 0) kv_count++;
-                if (reader.context_length > 0) kv_count++;
-                if (reader.embedding_length > 0) kv_count++;
-                if (reader.head_count > 0) kv_count++;
-                if (reader.head_count_kv > 0) kv_count++;
-                GgufWriterHelper.append_u64 (hdr, kv_count);
+                uint64 orig_kv_bytes_len = (reader.kv_end_offset > 24ULL) ? (reader.kv_end_offset - 24ULL) : 0ULL;
+                uint64 extra_kv = 2ULL; /* sulimo.repack_target + sulimo.anti4k_pad_bytes */
+                bool has_align_kv = false;
+                uint8[]? orig_kv_buf = null;
+                if (orig_kv_bytes_len > 0ULL && orig_kv_bytes_len <= 256ULL * 1024ULL * 1024ULL) {
+                    orig_kv_buf = new uint8[orig_kv_bytes_len];
+                    ssize_t kvr = Sulimo.StorageC.pread_exact (src_fd, orig_kv_buf, (size_t) orig_kv_bytes_len, 24ULL);
+                    if (kvr == (ssize_t) orig_kv_bytes_len) {
+                        /* Patch general.alignment u32 if present so GgufReader uses dio_align */
+                        uint8[] needle = "general.alignment".data;
+                        for (size_t p = 0; p + 8 + needle.length + 8 <= orig_kv_buf.length; p++) {
+                            if (orig_kv_buf[p] == (uint8) needle.length &&
+                                GLib.Memory.cmp (&orig_kv_buf[p + 8], needle, needle.length) == 0) {
+                                size_t val_off = p + 8 + needle.length + 4;
+                                orig_kv_buf[val_off + 0] = (uint8) (dio_align & 0xFF);
+                                orig_kv_buf[val_off + 1] = (uint8) ((dio_align >> 8) & 0xFF);
+                                orig_kv_buf[val_off + 2] = (uint8) ((dio_align >> 16) & 0xFF);
+                                orig_kv_buf[val_off + 3] = (uint8) ((dio_align >> 24) & 0xFF);
+                                has_align_kv = true;
+                                break;
+                            }
+                        }
+                    } else {
+                        orig_kv_buf = null;
+                    }
+                }
+                if (!has_align_kv) {
+                    extra_kv++;
+                }
 
-                string arch = (reader.architecture != "") ? reader.architecture : "llama";
-                GgufWriterHelper.append_kv_string (hdr, "general.architecture", arch);
-                GgufWriterHelper.append_kv_u32 (hdr, "general.alignment", dio_align);
-                GgufWriterHelper.append_kv_string (hdr, "sulimo.repack_target", target);
-                GgufWriterHelper.append_kv_u32 (hdr, "sulimo.anti4k_pad_bytes", Sulimo.ANTI_4K_PAD_BYTES);
+                if (orig_kv_buf != null) {
+                    GgufWriterHelper.append_u64 (hdr, reader.kv_count_raw + extra_kv);
+                    hdr.append (orig_kv_buf);
+                    if (!has_align_kv) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "general.alignment", dio_align);
+                    }
+                    GgufWriterHelper.append_kv_string (hdr, "sulimo.repack_target", target);
+                    GgufWriterHelper.append_kv_u32 (hdr, "sulimo.anti4k_pad_bytes", Sulimo.ANTI_4K_PAD_BYTES);
+                } else {
+                    uint64 kv_count = 4;
+                    if (reader.layer_count > 0) kv_count++;
+                    if (reader.context_length > 0) kv_count++;
+                    if (reader.embedding_length > 0) kv_count++;
+                    if (reader.head_count > 0) kv_count++;
+                    if (reader.head_count_kv > 0) kv_count++;
+                    GgufWriterHelper.append_u64 (hdr, kv_count);
 
-                if (reader.layer_count > 0) {
-                    GgufWriterHelper.append_kv_u32 (hdr, "%s.block_count".printf (arch), reader.layer_count);
-                }
-                if (reader.context_length > 0) {
-                    GgufWriterHelper.append_kv_u32 (hdr, "%s.context_length".printf (arch), reader.context_length);
-                }
-                if (reader.embedding_length > 0) {
-                    GgufWriterHelper.append_kv_u32 (hdr, "%s.embedding_length".printf (arch), reader.embedding_length);
-                }
-                if (reader.head_count > 0) {
-                    GgufWriterHelper.append_kv_u32 (hdr, "%s.attention.head_count".printf (arch), reader.head_count);
-                }
-                if (reader.head_count_kv > 0) {
-                    GgufWriterHelper.append_kv_u32 (hdr, "%s.attention.head_count_kv".printf (arch), reader.head_count_kv);
+                    string arch = (reader.architecture != "") ? reader.architecture : "llama";
+                    GgufWriterHelper.append_kv_string (hdr, "general.architecture", arch);
+                    GgufWriterHelper.append_kv_u32 (hdr, "general.alignment", dio_align);
+                    GgufWriterHelper.append_kv_string (hdr, "sulimo.repack_target", target);
+                    GgufWriterHelper.append_kv_u32 (hdr, "sulimo.anti4k_pad_bytes", Sulimo.ANTI_4K_PAD_BYTES);
+
+                    if (reader.layer_count > 0) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "%s.block_count".printf (arch), reader.layer_count);
+                    }
+                    if (reader.context_length > 0) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "%s.context_length".printf (arch), reader.context_length);
+                    }
+                    if (reader.embedding_length > 0) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "%s.embedding_length".printf (arch), reader.embedding_length);
+                    }
+                    if (reader.head_count > 0) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "%s.attention.head_count".printf (arch), reader.head_count);
+                    }
+                    if (reader.head_count_kv > 0) {
+                        GgufWriterHelper.append_kv_u32 (hdr, "%s.attention.head_count_kv".printf (arch), reader.head_count_kv);
+                    }
                 }
 
                 for (uint32 i = 0; i < n_tensors; i++) {

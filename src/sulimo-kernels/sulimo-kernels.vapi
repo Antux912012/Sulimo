@@ -313,4 +313,109 @@ namespace Sulimo {
 
     [CCode (cname = "sulimo_vk_probe")]
     public static bool vk_probe ([CCode (array_length_type = "size_t")] uint8[] device_name_out);
+
+    [CCode (cname = "SulimoInferArch", cprefix = "SULIMO_ARCH_", has_type_id = false)]
+    public enum InferArch {
+        LLAMA,
+        LFM2,
+        LFM2MOE
+    }
+
+    [CCode (cname = "SulimoInferTensor", has_type_id = false)]
+    public struct InferTensor {
+        public uint64 offset;
+        public uint64 size_bytes;
+        public uint32 ggml_type;
+        public uint32 rows;
+        public uint32 cols;
+        public uint32 n_slices;
+    }
+
+    [CCode (cname = "SulimoInferLayerDesc", has_type_id = false)]
+    public struct InferLayerDesc {
+        public uint64 span_file_offset;
+        public uint32 n_kv_head;
+        public uint32 has_shortconv;
+        public uint32 is_moe;
+        public uint32 reserved;
+        public InferTensor attn_norm;
+        public InferTensor attn_q;
+        public InferTensor attn_k;
+        public InferTensor attn_v;
+        public InferTensor attn_q_norm;
+        public InferTensor attn_k_norm;
+        public InferTensor attn_output;
+        public InferTensor attn_q_bias;
+        public InferTensor attn_k_bias;
+        public InferTensor attn_v_bias;
+        public InferTensor shortconv_in;
+        public InferTensor shortconv_conv;
+        public InferTensor shortconv_out;
+        public InferTensor ffn_norm;
+        public InferTensor ffn_gate;
+        public InferTensor ffn_up;
+        public InferTensor ffn_down;
+        public InferTensor ffn_gate_inp;
+        public InferTensor exp_probs_b;
+        public InferTensor ffn_gate_exps;
+        public InferTensor ffn_up_exps;
+        public InferTensor ffn_down_exps;
+    }
+
+    [CCode (cname = "SulimoInferConfig", has_type_id = false)]
+    public struct InferConfig {
+        public uint32 arch_type;
+        public uint32 n_layers;
+        public uint32 n_embd;
+        public uint32 n_ff;
+        public uint32 n_head;
+        public uint32 n_kv_head;
+        public uint32 head_dim;
+        public uint32 vocab_size;
+        public uint32 max_seq_len;
+        public uint32 shortconv_l_cache;
+        public uint32 n_experts;
+        public uint32 n_experts_used;
+        public uint32 n_ff_exp;
+        public uint32 n_threads;
+        public uint32 rope_neox;
+        public uint32 anti4k_pad_bytes;
+        public float rms_eps;
+        public float rope_freq_base;
+        public InferTensor token_embd;
+        public InferTensor output_norm;
+        public InferTensor output_proj;
+        public HwProfile hw_profile;
+    }
+
+    [CCode (cname = "SulimoAcquireLayerFn", has_target = true)]
+    public delegate void* AcquireLayerFn (uint32 layer_idx, out size_t out_bytes);
+
+    [CCode (cname = "SulimoInferCtx", free_function = "sulimo_infer_destroy", has_type_id = false)]
+    [Compact]
+    public class InferCtx {
+        [CCode (cname = "sulimo_infer_create")]
+        public static InferCtx? create (
+            ref InferConfig cfg,
+            [CCode (array_length = false)] InferLayerDesc[] layers,
+            string gguf_path
+        );
+
+        [CCode (cname = "sulimo_infer_reset")]
+        public void reset ();
+
+        [CCode (cname = "sulimo_infer_set_layer_ptr")]
+        public void set_layer_ptr (uint32 layer_idx, void* base_ptr, uint64 span_file_offset);
+
+        [CCode (cname = "sulimo_infer_set_layer_callback")]
+        public void set_layer_callback (AcquireLayerFn acquire_fn);
+
+        [CCode (cname = "sulimo_infer_eval_token")]
+        public int eval_token (
+            int32 token_id,
+            uint32 pos,
+            bool compute_logits,
+            [CCode (array_length = false)] float[]? out_logits
+        );
+    }
 }

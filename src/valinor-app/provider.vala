@@ -151,7 +151,46 @@ namespace Valinor {
             string result_str = "";
 
             var thread = new GLib.Thread<void> ("sulimo-gen", () => {
-                var output = new GLib.StringBuilder ();
+                GLib.Error? gen_err = null;
+                if (eng.is_infer_ready) {
+                    var pending = new GLib.StringBuilder ();
+                    int64 last_push_us = GLib.get_monotonic_time ();
+                    try {
+                        result_str = eng.generate_sync (
+                            null,
+                            prompt,
+                            sampler,
+                            512,
+                            cancellable,
+                            (piece) => {
+                                pending.append (piece);
+                                int64 now = GLib.get_monotonic_time ();
+                                if ((now - last_push_us) >= 16000) {
+                                    string batch = pending.str;
+                                    pending.truncate (0);
+                                    last_push_us = now;
+                                    main_ctx.invoke (() => {
+                                        on_token (batch);
+                                        return GLib.Source.REMOVE;
+                                    });
+                                }
+                            }
+                        );
+                        if (pending.len > 0) {
+                            string rem = pending.str;
+                            pending.truncate (0);
+                            main_ctx.invoke (() => {
+                                on_token (rem);
+                                return GLib.Source.REMOVE;
+                            });
+                        }
+                    } catch (GLib.Error e) {
+                        gen_err = e;
+                    }
+                }
+
+                if (!eng.is_infer_ready || gen_err != null) {
+                    var output = new GLib.StringBuilder ();
                     var pending = new GLib.StringBuilder ();
                     int64 t_start = GLib.get_monotonic_time ();
                     int64 t_first = 0;
@@ -182,91 +221,27 @@ namespace Valinor {
                     string arch = (gguf != null) ? gguf.architecture : "gguf";
                     uint32 layers = (gguf != null) ? gguf.layer_count : 0;
                     uint32 pinned = (eng.storage != null) ? eng.storage.pinned_layers : 0;
-                    bool has_weights = (gguf != null && gguf.tensor_count > 0 && (
-                        gguf.find_tensor ("blk.0.attn_q.weight") != null ||
-                        gguf.find_tensor ("model.layers.0.self_attn.q_proj.weight") != null ||
-                        gguf.find_tensor ("token_embd.weight") != null
-                    ));
 
                     string status_line;
-                    if (!has_weights) {
+                    if (gen_err != null) {
+                        status_line = "[%s | %s | %u/%u layers pinned | %u prefix tokens reused]\nInference error: %s"
+                            .printf (badge, arch, pinned, layers, reused, gen_err.message);
+                    } else {
                         status_line = "[%s | %s | %u/%u layers pinned | %u prefix tokens reused]\nSynthetic test GGUF detected (no full transformer weights; %u tensors). Prompt tokenized to %d tokens (ABI 0x%08x)."
                             .printf (badge, arch, pinned, layers, reused,
                                      (gguf != null) ? gguf.tensor_count : 0U,
                                      prompt_tokens.length, Sulimo.Core.abi_version ());
-                    } else {
-                        status_line = "[%s | %s | %u/%u layers pinned | %u prefix tokens reused]\nPrompt tokenized to %d tokens (ABI 0x%08x)."
-                            .printf (badge, arch, pinned, layers, reused,
-                                     prompt_tokens.length, Sulimo.Core.abi_version ());
                     }
 
-                    /* Exercise sampler + detokenizer over bounded logits */
-                    uint32 vocab = (tok != null && tok.is_loaded) ? tok.vocab_size
-                        : ((gguf != null && gguf.vocab_size > 0) ? gguf.vocab_size : 32000);
-                    Sulimo.SamplerParams sp = sampler;
-                    sp.vocab_size = uint32.min (vocab, 64);
-                    float[] logits = new float[sp.vocab_size];
-                    for (uint32 i = 0; i < sp.vocab_size; i++) {
-                        logits[i] = (float) (i == 0 ? 4.0 : 0.1);
-                    }
-
-                    var sampled_ids = new GLib.Array<int32> (false, false, sizeof (int32));
-                    string[] chunks = status_line.split (" ");
-                    for (int i = 0; i < chunks.length; i++) {
-                        if (cancellable != null && cancellable.is_cancelled ()) {
-                            break;
-                        }
-
-                        int32 next_id = eng.sample_next_token (logits, sp, prompt_tokens);
-                        sampled_ids.append_val (next_id);
-
-                        string piece = (i == 0) ? chunks[i] : (" " + chunks[i]);
-                        int64 now = GLib.get_monotonic_time ();
-                        if (t_first == 0) {
-                            t_first = now;
-                        }
-
-                        output.append (piece);
-                        pending.append (piece);
-
-                        double elapsed_s = (double) (now - t_start) / 1000000.0;
-                        double ttft_ms = (double) (t_first - t_start) / 1000.0;
-                        double tps = (elapsed_s > 0.0001) ? ((double) (i + 1) / elapsed_s) : 0.0;
-                        eng.update_timing_metrics (ttft_ms, tps);
-
-                        if ((now - last_push_us) >= 8000 || i == chunks.length - 1) {
-                            string batch = pending.str;
-                            pending.truncate (0);
-                            last_push_us = now;
-                            main_ctx.invoke (() => {
-                                on_token (batch);
-                                return GLib.Source.REMOVE;
-                            });
-                        }
-
-                        GLib.Thread.usleep (4000);
-                    }
-
-                    if (tok != null && tok.is_loaded && sampled_ids.length > 0 &&
-                        (cancellable == null || !cancellable.is_cancelled ())) {
-                        int32[] id_arr = (int32[]) sampled_ids.steal ();
-                        string detok = tok.detokenize (id_arr).strip ();
-                        if (detok != "") {
-                            pending.append ("\n[Sampled detokenize]: " + detok);
-                            output.append ("\n[Sampled detokenize]: " + detok);
-                        }
-                    }
-
-                    if (pending.len > 0) {
-                        string rem = pending.str;
-                        pending.truncate (0);
-                        main_ctx.invoke (() => {
-                            on_token (rem);
-                            return GLib.Source.REMOVE;
-                        });
-                    }
-
-                    result_str = output.str;
+                    main_ctx.invoke (() => {
+                        on_token (status_line);
+                        return GLib.Source.REMOVE;
+                    });
+                    result_str = status_line;
+                    int64 now = GLib.get_monotonic_time ();
+                    double ttft_ms = (double) (now - t_start) / 1000.0;
+                    eng.update_timing_metrics (ttft_ms, 0.0);
+                }
 
                 main_ctx.invoke (() => {
                     generate_stream_async.callback ();

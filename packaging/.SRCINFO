@@ -1,0 +1,26 @@
+pkgbase = sulimo-valinor
+	pkgdesc = Sulimo Pure Vala+C11 local LLM inference engine & Valinor GTK4 desktop app
+	pkgver = 0.0.2
+	pkgrel = 1
+	url = https://github.com/Antux912012/Sulimo
+	arch = x86_64
+	license = GPL-3.0-or-later
+	license = MIT
+	makedepends = meson>=0.62
+	makedepends = ninja
+	makedepends = vala>=0.56
+	makedepends = pkgconf
+	makedepends = gcc
+	makedepends = vulkan-headers
+	depends = glib2>=2.80
+	depends = gtk4>=4.18
+	depends = libadwaita>=1.8
+	depends = hicolor-icon-theme
+	optdepends = vulkan-icd-loader: Vulkan ANV compute acceleration on Intel Gen11+ iGPUs
+	provides = sulimo
+	provides = valinor
+	provides = sulimo-opt
+	source = sulimo-valinor-0.0.2.tar.gz::https://github.com/Antux912012/Sulimo/archive/refs/tags/v0.0.2.tar.gz
+	sha256sums = SKIP
+
+pkgname = sulimo-valinor

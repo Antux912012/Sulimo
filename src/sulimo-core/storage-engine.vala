@@ -162,6 +162,26 @@ namespace Sulimo {
             }
         }
 
+        public void* get_pinned_layer_ptr (int layer_idx, out uint64 span_file_offset) {
+            span_file_offset = 0;
+            if (layer_idx < 0 || (uint32) layer_idx >= total_layers) {
+                return null;
+            }
+            var span = _layers.get ((uint) layer_idx);
+            if (span.is_pinned && span.pinned_arena != null) {
+                span_file_offset = span.file_offset;
+                return span.pinned_arena.data;
+            }
+            return null;
+        }
+
+        public uint64 get_layer_file_offset (int layer_idx) {
+            if (layer_idx < 0 || (uint32) layer_idx >= total_layers) {
+                return 0;
+            }
+            return _layers.get ((uint) layer_idx).file_offset;
+        }
+
         public bool prefetch_layer (int layer_idx) {
             if (layer_idx < 0 || (uint32) layer_idx >= total_layers) {
                 return false;

@@ -36,3 +36,4 @@ CMakeUserPresets.json
 *~
 .DS_Store
 *.tar.gz
+*.rpm

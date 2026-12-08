@@ -4,7 +4,8 @@ sulimo_kernels_lib = static_library(
     'sulimo_abi.c',
     'sulimo_hal.c',
     'sulimo_kernels_cpu.c',
-    'sulimo_sampler.c'
+    'sulimo_sampler.c',
+    'sulimo_infer.c'
   ),
   c_args: [
     '-Wall',

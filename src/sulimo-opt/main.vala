@@ -209,6 +209,53 @@ namespace SulimoOpt {
             return 0;
         }
 
+        private static int run_infer (string[] args) {
+            string? model_path = null;
+            string prompt = "What is 2+2? Answer in one short sentence.";
+            int max_tokens = 64;
+
+            for (int i = 2; i < args.length; i++) {
+                if ((args[i] == "--model" || args[i] == "-m") && i + 1 < args.length) {
+                    model_path = args[++i];
+                } else if ((args[i] == "--prompt" || args[i] == "-p") && i + 1 < args.length) {
+                    prompt = args[++i];
+                } else if ((args[i] == "--max-tokens" || args[i] == "-n") && i + 1 < args.length) {
+                    max_tokens = int.parse (args[++i]);
+                }
+            }
+
+            if (model_path == null) {
+                stderr.printf ("Usage: sulimo-opt infer --model <model.gguf> [--prompt <text>] [--max-tokens N]\n");
+                return 2;
+            }
+
+            try {
+                var eng = new Sulimo.Engine ();
+                eng.load_model (model_path, 0);
+                var sp = Sulimo.SamplerParams ();
+                sp.temperature = 0.2f;
+                sp.top_p = 0.9f;
+                sp.min_p = 0.05f;
+                sp.repeat_penalty = 1.1f;
+                sp.top_k = 40;
+                sp.seed = 42;
+
+                eng.generate_sync (null, prompt, sp, max_tokens, null, (piece) => {
+                    stdout.printf ("%s", piece);
+                    stdout.flush ();
+                });
+                stdout.printf ("\n");
+                var perf = eng.get_perf_stats ();
+                stderr.printf ("[Sulimo] TTFT=%.1f ms | %.2f tok/s | pinned=%u/%u\n",
+                               perf.ttft_ms, perf.tok_per_sec, perf.pinned_layers, perf.total_layers);
+                eng.unload ();
+                return 0;
+            } catch (GLib.Error e) {
+                stderr.printf ("Inference error: %s\n", e.message);
+                return 1;
+            }
+        }
+
         private static void print_usage () {
             stdout.printf (
                 "Usage: sulimo-opt <command> [options]\n" +
@@ -216,7 +263,8 @@ namespace SulimoOpt {
                 "  --sysinfo [path]                                            Print hardware/DDR4/storage report\n" +
                 "  repack --target haswell-avx2|alder-vnni <in.gguf> <out>     Repack Q4_K with Anti-4K padding & O_DIRECT alignment\n" +
                 "  quantize --imatrix <calib.dat> --type Q4_K_M|Q8_0 <in> <out> Imatrix-weighted quantization\n" +
-                "  bench                                                       Run HAL, GEMV, and 152k sampler micro-benchmarks\n"
+                "  bench                                                       Run HAL, GEMV, and 152k sampler micro-benchmarks\n" +
+                "  infer --model <m.gguf> [--prompt <p>] [--max-tokens N]      Run real CPU/AirLLM inference\n"
             );
         }
 
@@ -236,6 +284,8 @@ namespace SulimoOpt {
                 return QuantizeCommand.run (args);
             } else if (cmd == "bench") {
                 return run_bench ();
+            } else if (cmd == "infer") {
+                return run_infer (args);
             } else {
                 stderr.printf ("Unknown command: %s\n", cmd);
                 print_usage ();
