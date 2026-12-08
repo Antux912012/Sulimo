@@ -429,8 +429,15 @@ namespace Valinor {
             }
 
             int pid = (int) Posix.getpid ();
-            string req_shm = "/sulimo_spsc_req_%s_%d".printf (descriptor.id, pid);
-            string resp_shm = "/sulimo_spsc_resp_%s_%d".printf (descriptor.id, pid);
+            string? snap_inst = GLib.Environment.get_variable ("SNAP_INSTANCE_NAME");
+            if (snap_inst == null || snap_inst.length == 0) {
+                snap_inst = GLib.Environment.get_variable ("SNAP_NAME");
+            }
+            string shm_prefix = (snap_inst != null && snap_inst.length > 0)
+                ? "/snap.%s.sulimo_spsc".printf (snap_inst)
+                : "/sulimo_spsc";
+            string req_shm = "%s_req_%s_%d".printf (shm_prefix, descriptor.id, pid);
+            string resp_shm = "%s_resp_%s_%d".printf (shm_prefix, descriptor.id, pid);
             _req_channel = new Sulimo.SpscChannel.create (req_shm, 64, 4096, 0);
             _resp_channel = new Sulimo.SpscChannel.create (resp_shm, 64, 4096, 0);
 

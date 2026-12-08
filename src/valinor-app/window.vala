@@ -152,7 +152,7 @@ namespace Valinor {
             /* Sidebar */
             var sidebar_toolbar = new Adw.ToolbarView ();
             var sidebar_header = new Adw.HeaderBar ();
-            sidebar_header.title_widget = new Adw.WindowTitle ("Valinor Studio", "v0.0.1");
+            sidebar_header.title_widget = new Adw.WindowTitle ("Valinor Studio", "v0.0.2");
             sidebar_toolbar.add_top_bar (sidebar_header);
 
             var sidebar_scroll = new Gtk.ScrolledWindow ();
@@ -488,7 +488,29 @@ namespace Valinor {
                     "/var/lib/sulimo/models"
                 };
                 foreach (unowned string dir_path in flat_dirs) {
-                    scan_dir_recursive (dir_path, 0, 0, found, seen);
+                    scan_dir_recursive (dir_path, 0, 2, found, seen);
+                }
+
+                string dl_dir = GLib.Path.build_filename (effective_home, "Downloads");
+                scan_dir_recursive (dl_dir, 0, 1, found, seen);
+
+                string user_name = GLib.Environment.get_user_name ();
+                string[] media_roots = {
+                    GLib.Path.build_filename ("/run/media", user_name),
+                    GLib.Path.build_filename ("/media", user_name)
+                };
+                foreach (unowned string mroot in media_roots) {
+                    if (GLib.FileUtils.test (mroot, GLib.FileTest.IS_DIR)) {
+                        try {
+                            var mdir = GLib.Dir.open (mroot, 0);
+                            string? dev = null;
+                            while ((dev = mdir.read_name ()) != null) {
+                                scan_dir_recursive (GLib.Path.build_filename (mroot, dev, "Models"), 0, 2, found, seen);
+                            }
+                        } catch (GLib.FileError e) {
+                            /* Ignore unreadable removable media */
+                        }
+                    }
                 }
 
                 string hf_hub = GLib.Path.build_filename (effective_home, ".cache", "huggingface", "hub");
@@ -706,7 +728,15 @@ namespace Valinor {
                 return;
             }
 
-            string out_path = _selected_model_path + ".repacked.gguf";
+            string parent_dir = GLib.Path.get_dirname (_selected_model_path);
+            string out_path;
+            if (Posix.access (parent_dir, Posix.W_OK) == 0) {
+                out_path = _selected_model_path + ".repacked.gguf";
+            } else {
+                string local_models = GLib.Path.build_filename (GLib.Environment.get_user_data_dir (), "sulimo", "models");
+                GLib.DirUtils.create_with_parents (local_models, 0755);
+                out_path = GLib.Path.build_filename (local_models, GLib.Path.get_basename (_selected_model_path) + ".repacked.gguf");
+            }
             string[] argv = { opt_bin, "repack", _selected_model_path, out_path, null };
             try {
                 var sub = new GLib.Subprocess.newv (

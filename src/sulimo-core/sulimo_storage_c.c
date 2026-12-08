@@ -607,8 +607,8 @@ int sulimo_c_open_direct(const char *path, int flags, uint32_t mode) {
         return -EINVAL;
     }
     int fd = open(path, flags | O_DIRECT | O_CLOEXEC, (mode_t)mode);
-    if (fd < 0 && errno == EINVAL) {
-        /* Fallback for filesystems that reject O_DIRECT (e.g. tmpfs) */
+    if (fd < 0 && (errno == EINVAL || errno == EOPNOTSUPP || errno == ENOTSUP || errno == EPERM)) {
+        /* Fallback for filesystems/portals that reject O_DIRECT (e.g. tmpfs, FUSE doc-portal) */
         fd = open(path, (flags & ~O_DIRECT) | O_CLOEXEC, (mode_t)mode);
     }
     if (fd < 0) {
